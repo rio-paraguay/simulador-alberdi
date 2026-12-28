@@ -1,0 +1,175 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Alberdi sin muro · ¿Cuánta agua habría?</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; font-family: "Segoe UI", system-ui, sans-serif; color: #14263b; }
+  #mapa { position: absolute; inset: 0; background: #e9edf2; }
+  #panel { position: absolute; z-index: 1000; top: 12px; left: 12px; width: 380px; max-height: calc(100% - 24px); overflow-y: auto;
+           background: #f5f7fb; border-radius: 16px; box-shadow: 0 10px 40px rgba(20,38,59,.25); }
+  .cab { background: linear-gradient(135deg,#7f1d1d,#b71c1c 60%,#e53935); color: #fff; padding: 14px 16px; }
+  .cab small { opacity: .85; letter-spacing: .08em; font-size: 11px; text-transform: uppercase; }
+  .cab h1 { margin: 2px 0 6px; font-size: 20px; }
+  .cab p { margin: 0; font-size: 13px; opacity: .95; }
+  .esc { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-top: 10px; }
+  .esc button { border: 2px solid rgba(255,255,255,.6); background: rgba(255,255,255,.12); color: #fff; border-radius: 10px;
+                padding: 8px 4px; font: inherit; font-weight: 700; font-size: 15px; cursor: pointer; }
+  .esc button.on { background: #fff; color: #b71c1c; }
+  .cal { display: flex; gap: 6px; margin-top: 8px; font-size: 12px; }
+  .cal label { display: flex; gap: 4px; align-items: center; cursor: pointer; }
+  .cuerpo { padding: 12px 14px 16px; }
+  .grande { background: #fff; border: 2px solid #b71c1c; border-radius: 14px; padding: 12px; text-align: center; }
+  .grande b { display: block; font-size: 34px; color: #b71c1c; line-height: 1.1; }
+  .grande span { font-size: 13px; }
+  .kpis { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 8px; }
+  .kpi { background: #fff; border: 1px solid #e3e9f1; border-radius: 12px; padding: 8px 10px; font-size: 12px; color: #64758a; }
+  .kpi b { display: block; font-size: 20px; color: #14263b; }
+  .card { background: #fff; border: 1px solid #e3e9f1; border-radius: 14px; padding: 10px 12px; margin-top: 10px; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; }
+  .fila { display: grid; grid-template-columns: 110px 1fr 46px; gap: 8px; align-items: center; margin: 6px 0; font-size: 12.5px; }
+  .bar { background: #eef2f7; border-radius: 6px; height: 14px; overflow: hidden; }
+  .bar i { display: block; height: 100%; }
+  .sub { color: #64758a; font-size: 11.5px; line-height: 1.45; }
+  .piso { display: flex; align-items: flex-end; gap: 10px; margin-top: 6px; }
+  #leyenda { position: absolute; z-index: 1000; right: 12px; bottom: 24px; background: rgba(255,255,255,.96); border-radius: 12px;
+             padding: 10px 12px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); line-height: 1.9; }
+  #leyenda i { display: inline-block; width: 22px; height: 11px; border-radius: 3px; margin-right: 7px; vertical-align: middle; }
+  @media (max-width: 700px) {
+    #panel { top: auto; left: 6px; right: 6px; bottom: 6px; width: auto; max-height: 58%; }
+    #leyenda { top: 8px; bottom: auto; right: 8px; font-size: 11px; line-height: 1.6; }
+  }
+</style>
+</head>
+<body>
+<div id="mapa"></div>
+<div id="panel">
+  <div class="cab">
+    <small>Simulación · si falla o se pasa el muro</small>
+    <h1>Alberdi SIN MURO</h1>
+    <p>Nivel del río en la regla de Alberdi (DMH). Hoy: <b id="hoy">10,55 m</b></p>
+    <div class="esc">
+      <button data-r="10.5">10,50 m</button><button data-r="11">11 m</button><button data-r="12">12 m</button>
+    </div>
+    <div class="cal">
+      <label><input type="radio" name="cal" value="probable" checked> Estimación probable</label>
+      <label><input type="radio" name="cal" value="minimo"> Mínima</label>
+    </div>
+  </div>
+  <div class="cuerpo">
+    <div class="grande"><b id="n2p">0</b><span>casas con agua <b style="display:inline;font-size:14px">por encima de 3 m</b><br>(el agua llega al 2do piso)</span></div>
+    <div class="kpis">
+      <div class="kpi">Casas con agua<b id="nEd">0</b></div>
+      <div class="kpi">Personas afectadas<b id="nPe">0</b></div>
+      <div class="kpi">Agua de 2 a 3 m<b id="n23">0</b></div>
+      <div class="kpi">Altura del agua<b id="zAg">0</b></div>
+    </div>
+    <div class="card">
+      <h3>💧 ¿Cuánta agua tendría cada casa?</h3>
+      <div id="barras"></div>
+    </div>
+    <div class="card">
+      <h3>🏠 ¿Alcanza con subir al 2do piso?</h3>
+      <div class="piso">
+        <svg width="90" height="120" viewBox="0 0 90 120" aria-hidden="true">
+          <rect x="10" y="20" width="70" height="95" fill="#fff" stroke="#14263b" stroke-width="2"/>
+          <polygon points="5,22 45,2 85,22" fill="#14263b"/>
+          <line x1="10" y1="68" x2="80" y2="68" stroke="#14263b" stroke-width="1.5" stroke-dasharray="3 3"/>
+          <text x="45" y="45" font-size="10" text-anchor="middle">2do piso</text>
+          <text x="45" y="95" font-size="10" text-anchor="middle">planta baja</text>
+          <rect id="aguaSvg" x="10" y="115" width="70" height="0" fill="#1d4fa0" opacity=".6"/>
+        </svg>
+        <p class="sub" id="txtPiso" style="margin:0"></p>
+      </div>
+    </div>
+    <p class="sub" style="margin-top:10px">
+      <b>Supuesto:</b> el muro no está; el agua entra a todo lo que queda por debajo del nivel del río.<br>
+      <b>Cómo se calculó:</b> se midió la altura del río con el agua real vista por el satélite Sentinel-1
+      (07/12 y 19/12) y el mapa de altura FABDEM (30 m). La planta baja tiene unos 3 m de alto.<br>
+      <b>Estimación probable</b> usa la imagen del 07/12, cuando el radar ve mejor el agua.
+      <b>Mínima</b> usa la del 19/12; el agua bajo el pasto queda oculta, así que se queda corta.<br>
+      Error del mapa de altura: alrededor de 1 m. No es un pronóstico oficial.
+      Datos: DMH, Sentinel-1 (ESA), FABDEM, Microsoft Building Footprints, WorldPop 2025.
+    </p>
+  </div>
+</div>
+<div id="leyenda">
+  <div style="color:#64758a">Agua en cada lugar:</div>
+  <div><i style="background:#b3d4ff"></i>Hasta 1 m</div>
+  <div><i style="background:#5b9bec"></i>1 a 2 m</div>
+  <div><i style="background:#2457b3"></i>2 a 3 m</div>
+  <div><i style="background:#7a1fa2"></i>Más de 3 m (2do piso)</div>
+  <div><i style="background:#fff;border:2px solid #14263b;width:10px;height:10px;border-radius:50%"></i>Casa</div>
+</div>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="datos.js"></script>
+<script>
+  const D = window.DATOS, fmt = n => Math.round(n).toLocaleString('es-PY');
+  const COL = [[179,212,255],[91,155,236],[36,87,179],[122,31,162]];
+  const TXT = ['Hasta 1 m', '1 a 2 m', '2 a 3 m', 'Más de 3 m'];
+  const DSC = ['Rodilla a cintura', 'Pecho a cabeza', 'Tapa la planta baja', 'Llega al 2do piso'];
+  const clase = p => p < 1 ? 0 : p < 2 ? 1 : p < 3 ? 2 : 3;
+  const mapa = L.map('mapa', { zoomControl: false, preferCanvas: true });
+  L.control.zoom({ position: 'topright' }).addTo(mapa);
+  const gris = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/Canvas/World_Light_Gray_Base/MapServer/tile/{z}/{y}/{x}', { maxZoom: 16, attribution: 'Mapa © Esri' });
+  const sat = L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}', { maxZoom: 19, attribution: 'Imágenes © Esri' }).addTo(mapa);
+  const casas = D.edif;
+  let la = 0, lo = 0; casas.forEach(e => { la += e[0]; lo += e[1]; });
+  mapa.setView([-26.187, -58.143], 15);
+
+  const cv = document.createElement('canvas'); cv.width = D.w; cv.height = D.h;
+  const cx = cv.getContext('2d'); let ALT = null, img = null;
+  const agua = L.imageOverlay(D.png, D.bounds, { opacity: 0.8 }).addTo(mapa);
+  const capaCasas = L.layerGroup().addTo(mapa);
+  L.control.layers({ 'Satélite': sat, 'Gris': gris }, { 'Agua': agua, 'Casas': capaCasas }, { position: 'topright' }).addTo(mapa);
+  const carga = new Promise(ok => { const im = new Image(); im.onload = () => { cx.drawImage(im, 0, 0);
+    const d = cx.getImageData(0, 0, D.w, D.h).data; ALT = new Uint8Array(D.w * D.h);
+    for (let p = 0; p < ALT.length; p++) ALT[p] = d[p * 4]; img = cx.createImageData(D.w, D.h); ok(); }; im.src = D.png; });
+
+  let R = 10.5, CAL = 'probable';
+  const esc = () => D.esc.find(e => e.cal === CAL && Math.abs(e.regla - R) < 0.01);
+  function mostrar() {
+    const e = esc(), Z = e.agua_msnm, px = img.data;
+    for (let p = 0, q = 0; p < ALT.length; p++, q += 4) {
+      const t = ALT[p]; if (t >= 254) { px[q+3] = 0; continue; }
+      const pr = Z - (D.base + t / 10);
+      if (pr <= 0) { px[q+3] = 0; continue; }
+      const c = COL[clase(pr)]; px[q] = c[0]; px[q+1] = c[1]; px[q+2] = c[2]; px[q+3] = 200;
+    }
+    cx.putImageData(img, 0, 0); agua.setUrl(cv.toDataURL());
+    capaCasas.clearLayers();
+    casas.forEach(([y, x, h]) => { const pr = Z - h; if (pr <= 0) return;
+      L.circleMarker([y, x], { radius: 3, weight: 1, color: '#fff', fillColor: `rgb(${COL[clase(pr)]})`, fillOpacity: 1 })
+        .bindTooltip(`Agua: ~${pr.toFixed(1).replace('.', ',')} m · ${DSC[clase(pr)]}`).addTo(capaCasas); });
+    const c = e.clases, tot = c.reduce((a, b) => a + b, 0) || 1;
+    document.getElementById('n2p').textContent = fmt(c[3]);
+    document.getElementById('nEd').textContent = fmt(e.edif);
+    document.getElementById('nPe').textContent = '~' + fmt(e.pers);
+    document.getElementById('n23').textContent = fmt(c[2]);
+    document.getElementById('zAg').textContent = e.agua_msnm.toFixed(1).replace('.', ',') + ' msnm';
+    document.getElementById('barras').innerHTML = c.map((n, k) =>
+      `<div class="fila"><span><b>${TXT[k]}</b><br><span class="sub">${DSC[k]}</span></span>` +
+      `<span class="bar"><i style="width:${100*n/tot}%;background:rgb(${COL[k]})"></i></span><b style="text-align:right">${fmt(n)}</b></div>`).join('');
+    const pct2 = Math.round(100 * (c[2] + c[3]) / Math.max(e.edif, 1));
+    document.getElementById('txtPiso').innerHTML =
+      `Con <b>${R.toFixed(2).replace('.', ',')} m</b> sin muro, <b>${fmt(c[2] + c[3])} casas (${pct2}%)</b> tendrían más de 2 m de agua: la planta baja queda tapada.<br>` +
+      `En <b>${fmt(c[3])}</b> el agua llega al 2do piso.<br><b>Quedarse en el 2do piso es peligroso:</b> sin luz, sin agua potable, sin salida.`;
+    const prom = e.edif ? (c[0]*0.5 + c[1]*1.5 + c[2]*2.5 + c[3]*3.5) / e.edif : 0;
+    const hpx = Math.min(95, prom / 6 * 95);
+    const r = document.getElementById('aguaSvg'); r.setAttribute('y', 115 - hpx); r.setAttribute('height', hpx);
+  }
+  document.querySelectorAll('.esc button').forEach(b => b.onclick = () => {
+    document.querySelectorAll('.esc button').forEach(x => x.classList.remove('on')); b.classList.add('on'); R = Number(b.dataset.r); mostrar(); });
+  document.querySelectorAll('input[name=cal]').forEach(i => i.onchange = () => { CAL = i.value; mostrar(); });
+  document.querySelector('.esc button').classList.add('on');
+  fetch('https://rio-paraguay.github.io/data/estaciones.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    const a = j.estaciones.find(x => x.slug === 'alberdi');
+    if (a) document.getElementById('hoy').textContent = a.nivel.toFixed(2).replace('.', ',') + ' m (' + a.ultima_fecha.split('-').reverse().join('/') + ')';
+  }).catch(() => {});
+  carga.then(mostrar);
+</script>
+</body>
+</html>
